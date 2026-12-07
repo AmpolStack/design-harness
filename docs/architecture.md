@@ -106,7 +106,11 @@ fases: esta es la única condición de publicación.
   "chrome-devtools": {
     "type": "stdio",
     "command": "npx",
-    "args": ["-y", "chrome-devtools-mcp@latest", "--isolated", "--no-usage-statistics", "--categoryPerformance=false", "--categoryNetwork=false", "--categoryMemory=false", "--categoryPwa=false", "--workspace=${CLAUDE_PROJECT_DIR:-.}"]
+    "args": ["-y", "chrome-devtools-mcp@latest", "--isolated", "--no-usage-statistics", "--categoryPerformance=false", "--categoryNetwork=false", "--categoryMemory=false", "--categoryPwa=false"],
+    "workspace": {
+      "claude": "${CLAUDE_PROJECT_DIR:-.}",
+      "opencode": "."
+    }
   }
 }
 ```
@@ -115,7 +119,8 @@ fases: esta es la única condición de publicación.
 `evaluate_script` ejecuta `devtools-collect.js` para censar tokens y muestras.
 `emulate` y `resize_page` cubren light/dark y breakpoints; `hover`, `click` y
 `focus()` cubren estados. El guard `mcp-allowlist` limita las herramientas y
-obliga a que `filePath` quede bajo `design/**` y las URLs sean http(s).
+obliga a que `filePath` quede bajo `design/**`, `sourcePath` bajo
+`design/.tools/` y las URLs sean http(s).
 
 ## Diferencias entre motores
 
