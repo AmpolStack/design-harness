@@ -2,6 +2,26 @@
   "name": "design-harness",
   "version": "0.1.0",
   "description": "Design-specifier agent for Claude Code and OpenCode: extract, generate and lint a DESIGN.md with deterministic scope guards.",
+  "mcp": {
+    "chrome-devtools": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@latest",
+        "--isolated",
+        "--no-usage-statistics",
+        "--categoryPerformance=false",
+        "--categoryNetwork=false",
+        "--categoryMemory=false",
+        "--categoryPwa=false"
+      ],
+      "workspace": {
+        "claude": "${CLAUDE_PROJECT_DIR:-.}",
+        "opencode": "."
+      }
+    }
+  },
   "paths": {
     "design": "DESIGN.md",
     "artifacts": "design",
@@ -10,10 +30,11 @@
   },
   "agents": {
     "design-specifier": {
-      "description": "Use when a project needs a DESIGN.md extracted from a URL, a Figma export or an existing design document, or when design tokens must be generated or linted. Owns DESIGN.md and design/** only. Not for implementing UI, writing product specs, copywriting, or reviewing code.",
+      "description": "Use when a project needs a DESIGN.md extracted from a live page through Chrome DevTools MCP, a URL, a Figma export or an existing design document, or when design tokens must be generated or linted. Owns DESIGN.md and design/** only. Not for implementing UI, product specs, copywriting, or code review.",
       "mode": "subagent",
       "read": true,
       "write": ["DESIGN.md", "design/**"],
+      "mcpServers": ["chrome-devtools"],
       "bash": [
         "npx --package @google/design.md designmd",
         "npx --package=@google/design.md designmd",
@@ -22,8 +43,8 @@
         "npx designlang"
       ],
       "delegate": [],
-      "skills": ["design-extract", "design-generate", "design-lint"],
-      "commands": ["design-extract", "design-generate", "design-lint"],
+      "skills": ["design-extract", "design-extract-devtools", "design-generate", "design-lint"],
+      "commands": ["design-extract", "design-extract-devtools", "design-generate", "design-lint"],
       "model": "sonnet",
       "effort": "medium",
       "maxWords": 420,
@@ -40,6 +61,12 @@
       "description": "Extract or refresh a DESIGN.md draft from a URL, a Figma export or an existing design document.",
       "usage": "<url|figma-export|DESIGN.md>",
       "skill": "design-extract"
+    },
+    "design-extract-devtools": {
+      "agent": "design-specifier",
+      "description": "Extract computed styles and component anatomy from a live page through Chrome DevTools MCP.",
+      "usage": "<url>",
+      "skill": "design-extract-devtools"
     },
     "design-generate": {
       "agent": "design-specifier",
@@ -70,6 +97,10 @@
     "lint-before-publish": {
       "hook": "guard-lint-before-publish",
       "appliesTo": ["design-specifier"]
+    },
+    "mcp-allowlist": {
+      "hook": "guard-mcp-allowlist",
+      "appliesTo": ["design-specifier"]
     }
   },
   "hooks": {
@@ -92,6 +123,10 @@
     "record-lint-evidence": {
       "event": "post-bash",
       "guardrail": "lint-before-publish"
+    },
+    "guard-mcp-allowlist": {
+      "event": "pre-mcp",
+      "guardrail": "mcp-allowlist"
     }
   },
   "deniedCommands": [

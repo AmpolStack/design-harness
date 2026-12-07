@@ -1,7 +1,7 @@
 {
   "name": "design-harness",
   "version": "0.1.0",
-  "description": "Design-specifier agent for Claude Code and OpenCode: extract, generate and lint a DESIGN.md with deterministic scope guards.",
+  "description": "Design-specifier agent for Claude Code and OpenCode: extract, generate and lint a DESIGN.md with Chrome DevTools MCP and deterministic scope guards.",
   "type": "module",
   "license": "MIT",
   "repository": {

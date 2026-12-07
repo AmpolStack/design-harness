@@ -61,6 +61,12 @@ export function validatePolicy(policy) {
   if (!policy.guardrails || typeof policy.guardrails !== "object") errors.push("policy.guardrails is required");
   if (!policy.hooks || typeof policy.hooks !== "object") errors.push("policy.hooks is required");
 
+  for (const [name, server] of Object.entries(policy.mcp ?? {})) {
+    if (!server || typeof server !== "object") errors.push(`mcp.${name} must be an object`);
+    if (!server.command) errors.push(`mcp.${name}.command is required`);
+    if (server.args !== undefined && !Array.isArray(server.args)) errors.push(`mcp.${name}.args must be an array`);
+  }
+
   for (const [id, agent] of Object.entries(policy.agents ?? {})) {
     if (!Array.isArray(agent.write)) errors.push(`agents.${id}.write must be an array`);
     if (!Array.isArray(agent.bash)) errors.push(`agents.${id}.bash must be an array`);
@@ -68,6 +74,9 @@ export function validatePolicy(policy) {
     if (agent.delegate?.includes("*")) errors.push(`agents.${id}.delegate contains a wildcard`);
     for (const target of agent.delegate ?? []) {
       if (!policy.agents[target]) errors.push(`agents.${id}.delegate references unknown agent ${target}`);
+    }
+    for (const server of agent.mcpServers ?? []) {
+      if (!policy.mcp?.[server]) errors.push(`agents.${id}.mcpServers references unknown server ${server}`);
     }
   }
 

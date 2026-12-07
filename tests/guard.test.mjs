@@ -6,8 +6,10 @@ import { loadPolicy } from "../harness/runtime/policy.mjs";
 import {
   evaluateBash,
   evaluateDelegation,
+  evaluateMcp,
   evaluateToolCall,
   evaluateWrite,
+  MCP_TOOLS,
 } from "../harness/runtime/guard.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -84,5 +86,81 @@ test("other agents and read-only tools are untouched", () => {
     agentId: "design-specifier",
     toolName: "read",
     toolInput: { file_path: "src/app.ts" },
+  }).decision, "allow");
+});
+
+test("Chrome DevTools MCP tools are allowlisted and scoped", () => {
+  assert.ok(MCP_TOOLS.has("get_css_styles"));
+  assert.ok(MCP_TOOLS.has("evaluate_script"));
+  assert.equal(MCP_TOOLS.has("take_heapsnapshot"), false);
+
+  for (const tool of [
+    "mcp__chrome-devtools__get_css_styles",
+    "mcp__chrome-devtools__evaluate_script",
+    "chrome-devtools_take_snapshot",
+    "chrome-devtools_navigate_page",
+  ]) {
+    assert.equal(evaluateMcp({
+      root: ROOT,
+      toolName: tool,
+      toolInput: {},
+      policy,
+    }).decision, "allow", tool);
+  }
+
+  assert.equal(evaluateMcp({
+    root: ROOT,
+    toolName: "mcp__chrome-devtools__take_heapsnapshot",
+    toolInput: {},
+    policy,
+  }).code, "MCP_TOOL_DENIED");
+
+  assert.equal(evaluateMcp({
+    root: ROOT,
+    toolName: "mcp__other__get_css_styles",
+    toolInput: {},
+    policy,
+  }).code, "MCP_SERVER_DENIED");
+
+  assert.equal(evaluateMcp({
+    root: ROOT,
+    toolName: "mcp__chrome-devtools__take_screenshot",
+    toolInput: { filePath: "src/shot.png" },
+    policy,
+  }).code, "MCP_PATH_OUTSIDE");
+
+  assert.equal(evaluateMcp({
+    root: ROOT,
+    toolName: "mcp__chrome-devtools__take_screenshot",
+    toolInput: { filePath: "design/evidence/shot.png" },
+    policy,
+  }).decision, "allow");
+
+  assert.equal(evaluateMcp({
+    root: ROOT,
+    toolName: "mcp__chrome-devtools__evaluate_script",
+    toolInput: { sourcePath: "src/evil.js" },
+    policy,
+  }).code, "MCP_SOURCE_OUTSIDE");
+
+  assert.equal(evaluateMcp({
+    root: ROOT,
+    toolName: "mcp__chrome-devtools__evaluate_script",
+    toolInput: { sourcePath: "design/.tools/devtools-collect.js" },
+    policy,
+  }).decision, "allow");
+
+  assert.equal(evaluateMcp({
+    root: ROOT,
+    toolName: "mcp__chrome-devtools__navigate_page",
+    toolInput: { url: "file:///etc/passwd" },
+    policy,
+  }).code, "MCP_URL_DENIED");
+
+  assert.equal(evaluateMcp({
+    root: ROOT,
+    toolName: "mcp__chrome-devtools__navigate_page",
+    toolInput: { url: "https://example.com" },
+    policy,
   }).decision, "allow");
 });

@@ -149,6 +149,11 @@ export function agentContract({ id, text, policy }) {
   if ((agent.bash ?? []).length === 0 && /\bBash\b/.test(tools)) {
     errors.push("agent without a shell allowlist lists Bash");
   }
+  for (const server of agent.mcpServers ?? []) {
+    if (!tools.includes(`mcp__${server}__*`)) {
+      errors.push(`tools must include mcp__${server}__*`);
+    }
+  }
 
   if (!data.model) errors.push("model is missing");
   if (!AGENT_EFFORTS.includes(String(data.effort ?? ""))) {

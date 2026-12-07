@@ -4,8 +4,10 @@ import { agentIds } from "./policy.mjs";
 import {
   renderClaudeAgent,
   renderClaudeCommand,
+  renderClaudeMcp,
   renderOpencodeAgent,
   renderOpencodeCommand,
+  renderOpencodeConfig,
   splitFrontmatter,
 } from "./render.mjs";
 
@@ -72,6 +74,44 @@ export function providerAssetFiles(root, engine) {
   }
   for (const name of ["agents", "commands", "skills"]) walk(path.join(base, name));
   return found;
+}
+
+/** Self-hosted MCP and engine configs. Install merges them into a target. */
+export function configEntries(policy) {
+  return [
+    { path: ".mcp.json", content: `${JSON.stringify(renderClaudeMcp(policy), null, 2)}\n` },
+    { path: ".opencode/opencode.json", content: `${JSON.stringify(renderOpencodeConfig(policy), null, 2)}\n` },
+  ];
+}
+
+export function renderConfigs({ root, policy }) {
+  const written = [];
+  const unchanged = [];
+  for (const entry of configEntries(policy)) {
+    const file = path.join(root, entry.path);
+    const current = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    if (current === entry.content) {
+      unchanged.push(entry.path);
+      continue;
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, entry.content, "utf8");
+    written.push(entry.path);
+  }
+  return { written, unchanged };
+}
+
+export function checkConfigs({ root, policy }) {
+  const problems = [];
+  for (const entry of configEntries(policy)) {
+    const file = path.join(root, entry.path);
+    if (!fs.existsSync(file)) {
+      problems.push(`missing ${entry.path}`);
+      continue;
+    }
+    if (fs.readFileSync(file, "utf8") !== entry.content) problems.push(`drift ${entry.path}`);
+  }
+  return { ok: problems.length === 0, checked: 2, problems };
 }
 
 /** Write the self-hosted provider roots; only changed files are touched. */

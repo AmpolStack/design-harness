@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { agentContract, skillContract } from "./assets.mjs";
-import { checkMirror } from "./mirror.mjs";
+import { checkConfigs, checkMirror } from "./mirror.mjs";
 import { renderClaudeAgent } from "./render.mjs";
 
 function pass(id, title, detail = "") {
@@ -120,10 +120,11 @@ export function runDoctor({ root, policy, target = root }) {
       hookProblems.push("adapters/opencode/plugins/design-harness.js is missing");
     }
   } else {
-    if (!fs.existsSync(path.join(target, ".claude", "hooks", "design-hook.mjs"))) {
+    const engines = installedEngines(target);
+    if (engines.includes("claude") && !fs.existsSync(path.join(target, ".claude", "hooks", "design-hook.mjs"))) {
       hookProblems.push(".claude/hooks/design-hook.mjs is missing");
     }
-    if (!fs.existsSync(path.join(target, ".opencode", "plugins", "design-harness.js"))) {
+    if (engines.includes("opencode") && !fs.existsSync(path.join(target, ".opencode", "plugins", "design-harness.js"))) {
       hookProblems.push(".opencode/plugins/design-harness.js is missing");
     }
   }
@@ -137,7 +138,74 @@ export function runDoctor({ root, policy, target = root }) {
     checks.push(pass("D10", "installed artifacts", "source tree; run init to install in a target"));
   }
 
+  if (sourceMode) {
+    const configs = checkConfigs({ root, policy });
+    checks.push(configs.ok
+      ? pass("D11", "mcp config", `${configs.checked} configs`)
+      : fail("D11", "mcp config", configs.problems.join("; ")));
+  } else {
+    checks.push(installedMcpConfig(target));
+  }
+
+  const mcpAgent = policy.agents["design-specifier"];
+  const mcpProblems = [];
+  if (!(mcpAgent.mcpServers ?? []).includes("chrome-devtools")) {
+    mcpProblems.push("design-specifier does not declare chrome-devtools");
+  }
+  if (sourceMode) {
+    const body = read(path.join(root, "harness", "agents", "design-specifier.md"));
+    for (const token of ["get_css_styles", "evaluate_script", "design/.tools/devtools-collect.js"]) {
+      if (!body.includes(token)) mcpProblems.push(`agent body does not mention ${token}`);
+    }
+    const rendered = renderClaudeAgent(policy, "design-specifier", body);
+    if (!rendered.includes("mcp__chrome-devtools__*")) mcpProblems.push("Claude agent has no MCP tool scope");
+    const opencode = read(path.join(root, ".opencode", "agents", "design-specifier.md"));
+    if (!opencode.includes("chrome-devtools_*")) mcpProblems.push("OpenCode agent has no MCP permission");
+  } else {
+    const claude = read(path.join(target, ".claude", "agents", "design-specifier.md"));
+    if (claude && !claude.includes("mcp__chrome-devtools__*")) mcpProblems.push("Claude agent has no MCP tool scope");
+    const opencode = read(path.join(target, ".opencode", "agents", "design-specifier.md"));
+    if (opencode && !opencode.includes("chrome-devtools_*")) mcpProblems.push("OpenCode agent has no MCP permission");
+  }
+  checks.push(mcpProblems.length === 0
+    ? pass("D12", "mcp agent", "Chrome DevTools is scoped to design-specifier")
+    : fail("D12", "mcp agent", mcpProblems.join("; ")));
+
   return checks;
+}
+
+function installedMcpConfig(target) {
+  const problems = [];
+  const engines = installedEngines(target);
+  if (engines.includes("claude")) {
+    const claude = path.join(target, ".mcp.json");
+    if (!fs.existsSync(claude)) {
+      problems.push("missing .mcp.json");
+    } else {
+      try {
+        const value = JSON.parse(read(claude));
+        if (!value.mcpServers?.["chrome-devtools"]) problems.push(".mcp.json has no chrome-devtools server");
+      } catch {
+        problems.push(".mcp.json is invalid JSON");
+      }
+    }
+  }
+  if (engines.includes("opencode")) {
+    const opencode = path.join(target, ".opencode", "opencode.json");
+    if (!fs.existsSync(opencode)) {
+      problems.push("missing .opencode/opencode.json");
+    } else {
+      try {
+        const value = JSON.parse(read(opencode));
+        if (!value.mcp?.servers?.["chrome-devtools"]) problems.push("opencode.json has no chrome-devtools server");
+      } catch {
+        problems.push(".opencode/opencode.json is invalid JSON");
+      }
+    }
+  }
+  return problems.length === 0
+    ? pass("D11", "mcp config", `${engines.join(", ")}: configs present`)
+    : fail("D11", "mcp config", problems.join("; "));
 }
 
 function installedChecks(target) {
@@ -153,9 +221,11 @@ function installedChecks(target) {
     for (const file of [
       "agents/design-specifier.md",
       "commands/design-extract.md",
+      "commands/design-extract-devtools.md",
       "commands/design-generate.md",
       "commands/design-lint.md",
       "skills/design-extract/SKILL.md",
+      "skills/design-extract-devtools/SKILL.md",
       "skills/design-generate/SKILL.md",
       "skills/design-lint/SKILL.md",
     ]) {
@@ -165,9 +235,23 @@ function installedChecks(target) {
   if (!fs.existsSync(path.join(target, ".design-harness", "runtime", "guard.mjs"))) {
     problems.push("missing .design-harness/runtime/guard.mjs");
   }
+  if (!fs.existsSync(path.join(target, "design", ".tools", "devtools-collect.js"))) {
+    problems.push("missing design/.tools/devtools-collect.js");
+  }
   return problems.length === 0
     ? pass("D10", "installed artifacts", `${engines.join(", ")}: assets present`)
     : fail("D10", "installed artifacts", problems.join("; "));
+}
+
+function installedEngines(target) {
+  const manifestFile = path.join(target, ".design-harness", "manifest.json");
+  if (!fs.existsSync(manifestFile)) return ["claude", "opencode"];
+  try {
+    const manifest = JSON.parse(read(manifestFile));
+    return Array.isArray(manifest.engines) ? manifest.engines : ["claude", "opencode"];
+  } catch {
+    return ["claude", "opencode"];
+  }
 }
 
 function skillIds(root) {

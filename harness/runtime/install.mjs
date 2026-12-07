@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadPolicy } from "./policy.mjs";
 import { mirrorEntries } from "./mirror.mjs";
-import { renderClaudeSettings, renderOpencodeConfig } from "./render.mjs";
+import { renderClaudeMcp, renderClaudeSettings, renderOpencodeConfig } from "./render.mjs";
 
 export const VERSION = "0.1.0";
 
@@ -61,6 +61,26 @@ function isDesignHook(handler) {
     && handler.args.some((arg) => String(arg).includes("design-hook.mjs"));
 }
 
+function mergeClaudeMcp(root, fragment, files, options = {}) {
+  const file = path.join(root, ".mcp.json");
+  let current = {};
+  if (fs.existsSync(file)) {
+    try {
+      current = readConfig(file);
+    } catch (error) {
+      throw new Error(`Cannot merge .mcp.json: ${error.message}`);
+    }
+  }
+  current.mcpServers = current.mcpServers && typeof current.mcpServers === "object" ? current.mcpServers : {};
+  for (const [name, server] of Object.entries(fragment.mcpServers ?? {})) {
+    current.mcpServers[name] = server;
+  }
+  writeFile(root, ".mcp.json", `${JSON.stringify(current, null, 2)}\n`, files, {
+    ...options,
+    protect: false,
+  });
+}
+
 function mergeClaudeSettings(root, fragment, files, options = {}) {
   const file = path.join(root, ".claude", "settings.json");
   let current = {};
@@ -108,6 +128,11 @@ function mergeOpencodeConfig(root, fragment, files, options = {}) {
   const kept = existing.filter((rule) => !managed.has(signature(rule)));
   current.$schema = current.$schema ?? fragment.$schema;
   current.permissions = [...kept, ...(fragment.permissions ?? [])];
+  current.mcp = current.mcp && typeof current.mcp === "object" ? current.mcp : {};
+  current.mcp.servers = current.mcp.servers && typeof current.mcp.servers === "object" ? current.mcp.servers : {};
+  for (const [name, server] of Object.entries(fragment.mcp?.servers ?? {})) {
+    current.mcp.servers[name] = server;
+  }
   writeFile(root, path.relative(root, file).split(path.sep).join("/"), `${JSON.stringify(current, null, 2)}\n`, files, {
     ...options,
     protect: false,
@@ -142,6 +167,14 @@ function installShared(root, source, files, options = {}) {
   }
   ensureDir(path.join(root, "design"));
   writeFile(root, "design/.gitkeep", "", files, options);
+  copyFile(
+    path.join(source, "harness", "scripts", "devtools-collect.js"),
+    root,
+    "design/.tools/devtools-collect.js",
+    files,
+    options,
+  );
+  writeFile(root, "design/evidence/.gitkeep", "", files, options);
   return policy;
 }
 
@@ -157,6 +190,7 @@ function installClaude(root, source, policy, files, warnings, options = {}) {
     options,
   );
   mergeClaudeSettings(root, renderClaudeSettings(policy), files, options);
+  mergeClaudeMcp(root, renderClaudeMcp(policy), files, options);
   warnings.push("Claude Code: run `claude` once and accept the project hooks when prompted.");
 }
 
@@ -219,6 +253,7 @@ export function uninstall({ target }) {
   const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
   const merged = new Set([
     ".gitignore",
+    ".mcp.json",
     ".claude/settings.json",
     ".opencode/opencode.json",
     ".opencode/opencode.jsonc",
@@ -246,6 +281,30 @@ export function uninstall({ target }) {
       fs.writeFileSync(settings, `${JSON.stringify(value, null, 2)}\n`, "utf8");
     } catch {
       // Leave a hand-edited settings file untouched.
+    }
+  }
+  const mcpFile = path.join(root, ".mcp.json");
+  if (fs.existsSync(mcpFile)) {
+    try {
+      const value = JSON.parse(fs.readFileSync(mcpFile, "utf8"));
+      if (value.mcpServers && typeof value.mcpServers === "object") {
+        delete value.mcpServers["chrome-devtools"];
+      }
+      fs.writeFileSync(mcpFile, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+    } catch {
+      // Leave a hand-edited MCP file untouched.
+    }
+  }
+  const opencodeFile = path.join(root, ".opencode", "opencode.json");
+  if (fs.existsSync(opencodeFile)) {
+    try {
+      const value = JSON.parse(fs.readFileSync(opencodeFile, "utf8"));
+      if (value.mcp?.servers && typeof value.mcp.servers === "object") {
+        delete value.mcp.servers["chrome-devtools"];
+      }
+      fs.writeFileSync(opencodeFile, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+    } catch {
+      // Leave a hand-edited OpenCode config untouched.
     }
   }
   const gitignore = path.join(root, ".gitignore");

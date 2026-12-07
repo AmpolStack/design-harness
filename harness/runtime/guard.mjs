@@ -4,6 +4,28 @@ const WRITE_TOOLS = /^(write|edit|multiedit|notebookedit|patch)$/i;
 const SHELL_TOOLS = /^(bash|shell|powershell)$/i;
 const DELEGATION_TOOLS = /^(task|subagent|agent)$/i;
 
+/**
+ * Chrome DevTools MCP tools that are safe and useful for design extraction.
+ * Performance, network, memory, extension and mock tools are deliberately out.
+ */
+export const MCP_TOOLS = new Set([
+  "new_page",
+  "navigate_page",
+  "list_pages",
+  "select_page",
+  "close_page",
+  "wait_for",
+  "take_snapshot",
+  "get_css_styles",
+  "evaluate_script",
+  "take_screenshot",
+  "emulate",
+  "resize_page",
+  "hover",
+  "click",
+  "press_key",
+]);
+
 function deny(code, reason, advice) {
   return { decision: "deny", code, reason, advice };
 }
@@ -128,11 +150,75 @@ export function evaluateDelegation() {
   );
 }
 
+function mcpToolName(tool) {
+  const claude = /^mcp__chrome-devtools__(.+)$/.exec(tool);
+  if (claude) return claude[1];
+  const opencode = /^(?:chrome-devtools|chrome_devtools)_(.+)$/.exec(tool);
+  if (opencode) return opencode[1];
+  return null;
+}
+
+export function evaluateMcp({ root, toolName, toolInput = {}, policy }) {
+  const tool = String(toolName ?? "");
+  const name = mcpToolName(tool);
+  if (!name) {
+    return deny(
+      "MCP_SERVER_DENIED",
+      `the MCP tool ${JSON.stringify(tool)} is not from chrome-devtools`,
+      "Use only the chrome-devtools server.",
+    );
+  }
+  if (!MCP_TOOLS.has(name)) {
+    return deny(
+      "MCP_TOOL_DENIED",
+      `the Chrome DevTools tool ${name} is outside the extraction allowlist`,
+      "Use navigation, snapshot, get_css_styles, evaluate_script, screenshot or emulation tools.",
+    );
+  }
+
+  const filePath = toolInput.filePath ?? toolInput.file_path ?? toolInput.path;
+  if (filePath) {
+    const relative = toRelative(root, filePath);
+    if (!relative || !isWriteScope(relative, policy)) {
+      return deny(
+        "MCP_PATH_OUTSIDE",
+        `the MCP output path ${JSON.stringify(String(filePath))} is outside the design scope`,
+        "Save screenshots, snapshots and JSON under design/**.",
+      );
+    }
+  }
+
+  const sourcePath = toolInput.sourcePath;
+  if (sourcePath) {
+    const relative = toRelative(root, sourcePath);
+    if (!relative || !relative.startsWith("design/.tools/")) {
+      return deny(
+        "MCP_SOURCE_OUTSIDE",
+        `the MCP script ${JSON.stringify(String(sourcePath))} is outside design/.tools/`,
+        "Run only the installed collector or pass the script inline.",
+      );
+    }
+  }
+
+  const url = toolInput.url;
+  if (url && !/^https?:\/\//i.test(String(url))) {
+    return deny(
+      "MCP_URL_DENIED",
+      `the MCP URL ${JSON.stringify(String(url))} is not http(s)`,
+      "Extract only public http(s) pages.",
+    );
+  }
+  return allow();
+}
+
 export function evaluateToolCall({ root, policy, agentId, toolName, toolInput = {}, lint = null }) {
   if (agentId !== "design-specifier") return allow("NOT_DESIGN_AGENT");
   const tool = String(toolName ?? "");
 
   if (DELEGATION_TOOLS.test(tool)) return evaluateDelegation();
+  if (/^(mcp__|chrome-devtools_|chrome_devtools_)/i.test(tool)) {
+    return evaluateMcp({ root, toolName: tool, toolInput, policy });
+  }
 
   if (WRITE_TOOLS.test(tool)) {
     const target = toolInput.file_path ?? toolInput.filePath ?? toolInput.path ?? toolInput.file ?? "";

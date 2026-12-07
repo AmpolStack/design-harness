@@ -17,7 +17,7 @@ test("the policy validates", () => {
 test("every skill satisfies the portable contract", () => {
   const dir = path.join(ROOT, "harness", "skills");
   const ids = fs.readdirSync(dir).sort();
-  assert.deepEqual(ids, ["design-extract", "design-generate", "design-lint"]);
+  assert.deepEqual(ids, ["design-extract", "design-extract-devtools", "design-generate", "design-lint"]);
   for (const id of ids) {
     const text = fs.readFileSync(path.join(dir, id, "SKILL.md"), "utf8");
     assert.deepEqual(skillContract({ id, text }), [], id);
@@ -30,6 +30,13 @@ test("the rendered Claude agent satisfies the agent contract", () => {
     const rendered = renderClaudeAgent(policy, id, body);
     assert.deepEqual(agentContract({ id, text: rendered, policy }), [], id);
   }
+});
+
+test("the Chrome DevTools collector parses as a function", () => {
+  const source = fs.readFileSync(path.join(ROOT, "harness", "scripts", "devtools-collect.js"), "utf8");
+  assert.doesNotThrow(() => new Function(`return (${source});`));
+  assert.match(source, /getComputedStyle/);
+  assert.match(source, /rootVariables/);
 });
 
 test("every guardrail declares an existing hook", () => {

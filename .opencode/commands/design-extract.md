@@ -6,6 +6,9 @@ subagent: true
 
 Extract the design system from: $ARGUMENTS
 
-Load the `design-extract` skill. Classify the source, write the normalized draft
-to `design/DESIGN.draft.md`, and list every source you could not read. Do not
-create or overwrite `DESIGN.md`; publishing belongs to `/design-lint`.
+If Chrome DevTools MCP is available and the source is a live page, use
+`/design-extract-devtools` instead; it reads computed styles from real Chrome.
+Otherwise load the `design-extract` skill. Classify the source, write the
+normalized draft to `design/DESIGN.draft.md`, and list every source you could
+not read. Do not create or overwrite `DESIGN.md`; publishing belongs to
+`/design-lint`.

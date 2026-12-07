@@ -21,6 +21,7 @@ export function toolsFor(agent) {
   const tools = ["Read", "Glob", "Grep"];
   if (agent.write?.length) tools.push("Write", "Edit");
   if (agent.bash?.length) tools.push("Bash");
+  for (const server of agent.mcpServers ?? []) tools.push(`mcp__${server}__*`);
   if (agent.delegate?.length) tools.push(`Agent(${agent.delegate.join(", ")})`);
   return tools;
 }
@@ -41,6 +42,10 @@ export function renderClaudeAgent(policy, id, body) {
   if (agent.skills?.length) {
     lines.push("skills:");
     for (const skill of agent.skills) lines.push(`  - ${skill}`);
+  }
+  if (agent.mcpServers?.length) {
+    lines.push("mcpServers:");
+    for (const server of agent.mcpServers) lines.push(`  - ${server}`);
   }
   lines.push("---", "", body.trim(), "");
   return lines.join("\n");
@@ -68,6 +73,10 @@ export function permissionRules(policy, agent) {
 
   push("subagent", "*", "deny");
   for (const target of agent.delegate ?? []) push("subagent", target, "allow");
+  for (const server of agent.mcpServers ?? []) {
+    push(`${server}_*`, "*", "allow");
+    push(`mcp__${server}__*`, "*", "allow");
+  }
   return rules;
 }
 
@@ -145,6 +154,7 @@ export function renderClaudeSettings(policy) {
         { matcher: "Write|Edit|MultiEdit|NotebookEdit", hooks: [hookHandler("pre-write")] },
         { matcher: "Bash|PowerShell", hooks: [hookHandler("pre-bash")] },
         { matcher: "Agent|Task", hooks: [hookHandler("pre-delegation")] },
+        { matcher: "mcp__chrome-devtools__.*", hooks: [hookHandler("pre-mcp")] },
       ],
       PostToolUse: [
         { matcher: "Bash|PowerShell", hooks: [hookHandler("post-bash")] },
@@ -154,9 +164,42 @@ export function renderClaudeSettings(policy) {
   };
 }
 
+export function renderClaudeMcp(policy) {
+  const servers = {};
+  for (const [name, server] of Object.entries(policy.mcp ?? {})) {
+    const args = [...(server.args ?? [])];
+    const workspace = server.workspace?.claude;
+    if (workspace) args.push(`--workspace=${workspace}`);
+    servers[name] = {
+      type: server.type ?? "stdio",
+      command: server.command,
+      args,
+    };
+  }
+  return { mcpServers: servers };
+}
+
+function opencodeMcpServers(policy) {
+  const servers = {};
+  for (const [name, server] of Object.entries(policy.mcp ?? {})) {
+    const command = [server.command, ...(server.args ?? [])];
+    const workspace = server.workspace?.opencode;
+    if (workspace) command.push(`--workspace=${workspace}`);
+    servers[name] = {
+      type: "local",
+      command,
+      cwd: ".",
+    };
+  }
+  return servers;
+}
+
 export function renderOpencodeConfig(policy) {
   return {
     $schema: "https://opencode.ai/config.json",
+    mcp: {
+      servers: opencodeMcpServers(policy),
+    },
     permissions: [
       { action: "edit", resource: ".design-harness/state/**", effect: "deny" },
       { action: "edit", resource: ".design-harness/runtime/**", effect: "deny" },

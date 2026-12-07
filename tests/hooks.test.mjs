@@ -55,6 +55,27 @@ test("the Claude hook allows DESIGN.md, denies out-of-scope writes and records l
     });
     assert.match(decisionOf(bash).permissionDecisionReason, /BASH_DENIED/);
 
+    const mcpAllowed = runHook(target, "pre-mcp", {
+      agent_type: "design-specifier",
+      tool_name: "mcp__chrome-devtools__get_css_styles",
+      tool_input: {},
+    });
+    assert.equal(decisionOf(mcpAllowed), null);
+
+    const mcpDenied = runHook(target, "pre-mcp", {
+      agent_type: "design-specifier",
+      tool_name: "mcp__chrome-devtools__take_heapsnapshot",
+      tool_input: {},
+    });
+    assert.match(decisionOf(mcpDenied).permissionDecisionReason, /MCP_TOOL_DENIED/);
+
+    const mcpPath = runHook(target, "pre-mcp", {
+      agent_type: "design-specifier",
+      tool_name: "mcp__chrome-devtools__take_screenshot",
+      tool_input: { filePath: "src/shot.png" },
+    });
+    assert.match(decisionOf(mcpPath).permissionDecisionReason, /MCP_PATH_OUTSIDE/);
+
     const recorded = runHook(target, "post-bash", {
       agent_type: "design-specifier",
       tool_name: "Bash",
@@ -107,6 +128,15 @@ test("the OpenCode plugin enforces scope, delegation and lint-before-publish", a
     await assert.rejects(
       () => before({ tool: "task", input: { subagent_type: "other-agent" }, sessionID: "s1" }),
       /DELEGATION_DENIED/,
+    );
+    await before({
+      tool: "mcp__chrome-devtools__get_css_styles",
+      input: {},
+      sessionID: "s1",
+    });
+    await assert.rejects(
+      () => before({ tool: "mcp__chrome-devtools__take_heapsnapshot", input: {}, sessionID: "s1" }),
+      /MCP_TOOL_DENIED/,
     );
 
     await after({

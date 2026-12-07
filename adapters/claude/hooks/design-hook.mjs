@@ -87,6 +87,19 @@ function handle() {
     return allowSilently();
   }
 
+  if (EVENT === "pre-mcp") {
+    const toolInput = input.tool_input ?? {};
+    const decision = evaluateToolCall({
+      root: ROOT,
+      policy,
+      agentId,
+      toolName: input.tool_name ?? "",
+      toolInput,
+    });
+    if (decision.decision === "deny") deny(decision.code, decision.reason, decision.advice);
+    return allowSilently();
+  }
+
   if (EVENT === "post-bash") {
     const command = String(input.tool_input?.command ?? "");
     if (!lintCommand(command)) return allowSilently();

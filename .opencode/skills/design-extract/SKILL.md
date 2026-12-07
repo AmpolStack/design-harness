@@ -1,6 +1,6 @@
 ---
 name: design-extract
-description: Use when a project needs a DESIGN.md extracted or refreshed from a live URL, a Figma export or an existing design document. Not for generating tokens, linting, or implementing UI (see design-generate, design-lint).
+description: Use when a project needs a DESIGN.md extracted or refreshed from a live page, a URL, a Figma export or an existing design document. Prefer design-extract-devtools when Chrome DevTools MCP is available. Not for generating tokens, linting, or implementing UI.
 metadata:
   type: behavior
   maxWords: 200
@@ -8,14 +8,16 @@ metadata:
 
 # Extract a DESIGN.md draft
 
-## Sources
+## Source priority
 
-- **URL**: run `npx brandmd <url> -o design/DESIGN.draft.md`. If the page is
-  blocked, retry with `npx designlang <url>` and normalize its output.
-- **Figma export**: read the exported JSON or the Figma MCP dump. Map variables
-  and text styles; never guess a value that the export does not contain.
-- **Existing DESIGN.md**: read it, preserve valid tokens and update only the
-  sections the request names.
+1. **Live page + Chrome DevTools MCP**: use `design-extract-devtools`. It reads
+   computed styles, the cascade and CSS variables from Chrome.
+2. **URL fallback**: run `npx brandmd <url> -o design/DESIGN.draft.md`. If the
+   page is blocked, retry with `npx designlang <url>` and normalize the output.
+3. **Figma export**: read the exported JSON or Figma MCP dump. Map variables
+   and text styles; never guess missing values.
+4. **Existing DESIGN.md**: preserve valid tokens and update only the named
+   sections.
 
 ## Process
 
@@ -23,7 +25,7 @@ metadata:
 2. Normalize to the DESIGN.md schema: `version`, `name`, `colors`,
    `typography`, `spacing`, `rounded`, `components`.
 3. Keep color and dimension formats valid CSS values.
-4. Record every source you could not read under a `Gaps` heading.
+4. List unread sources under `Gaps`.
 5. Never promote the draft to `DESIGN.md`; that is `design-lint`'s decision.
 
 ## Output
